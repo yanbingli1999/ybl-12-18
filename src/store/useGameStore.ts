@@ -13,6 +13,12 @@ import {
   checkBattleEnd,
   calculateReward,
 } from '../utils/battle';
+import {
+  applyStatusEffect,
+  processEndOfTurnStatusEffects,
+  statusEffectConfigs,
+} from '../data/statusEffects';
+import type { StatusEffectType } from '../types';
 import { addBattleRecord, loadBattleHistory, updateStats } from '../utils/storage';
 import { unassignAllDice } from '../utils/dice';
 
@@ -60,6 +66,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     player.shield = player.maxShield;
     player.energy = player.maxEnergy;
     player.cabins = player.cabins.map(c => ({ ...c, damaged: false, cooldown: 0 }));
+    player.statusEffects = [];
     
     const enemy = getRandomEnemy(currentDifficulty);
     
@@ -233,9 +240,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     enemyHp = enemyResult.newPlayerHp;
     enemyShield = enemyResult.newPlayerShield;
     
+    let updatedStatusEffects = [...(newState.player.statusEffects || [])];
+    if (enemyResult.appliedStatusEffects) {
+      for (const status of enemyResult.appliedStatusEffects) {
+        updatedStatusEffects = applyStatusEffect(updatedStatusEffects, status.type, status.stacks, status.duration);
+      }
+    }
+    
     newState = {
       ...newState,
-      player: { ...newState.player, hp: enemyHp, shield: enemyShield },
+      player: { ...newState.player, hp: enemyHp, shield: enemyShield, statusEffects: updatedStatusEffects },
       logs: [...newState.logs, ...enemyResult.logs.map(l => ({ ...l, turn: battleState.turn }))],
     };
     
@@ -257,6 +271,68 @@ export const useGameStore = create<GameState>((set, get) => ({
     // #endregion
     
     newState.enemy = generateEnemyIntent(newState.enemy);
+    
+    const endOfTurnResult = processEndOfTurnStatusEffects(newState.player.statusEffects || []);
+    if (endOfTurnResult.damage > 0) {
+      newState.player = {
+        ...newState.player,
+        hp: Math.max(0, newState.player.hp - endOfTurnResult.damage),
+      };
+      for (const log of endOfTurnResult.logs) {
+        if (log.type === 'corrosion') {
+          newState.logs.push({
+            id: `log_${Date.now()}_corrosion_${log.type}`,
+            turn: battleState.turn,
+            type: 'status',
+            source: 'system',
+            message: log.message,
+            value: 3 * log.stacks,
+            timestamp: Date.now(),
+          });
+        }
+      }
+    }
+    if (endOfTurnResult.energyLoss > 0) {
+      newState.player = {
+        ...newState.player,
+        energy: Math.max(0, newState.player.energy - endOfTurnResult.energyLoss),
+      };
+      for (const log of endOfTurnResult.logs) {
+        if (log.type === 'depressurization') {
+          newState.logs.push({
+            id: `log_${Date.now()}_depress_${log.type}`,
+            turn: battleState.turn,
+            type: 'status',
+            source: 'system',
+            message: log.message,
+            value: 2 * log.stacks,
+            timestamp: Date.now(),
+          });
+        }
+      }
+    }
+    newState.player = {
+      ...newState.player,
+      statusEffects: endOfTurnResult.newEffects,
+    };
+    
+    const expiredEffects = (newState.player.statusEffects || []).filter(e => e.duration <= 0);
+    for (const expired of expiredEffects) {
+      newState.logs.push({
+        id: `log_${Date.now()}_expired_${expired.type}`,
+        turn: battleState.turn,
+        type: 'status',
+        source: 'system',
+        message: `${expired.icon} ${expired.name} 异常已消退`,
+        timestamp: Date.now(),
+      });
+    }
+    
+    const afterStatusResult = checkBattleEnd(newState.player, newState.enemy);
+    if (afterStatusResult !== 'ongoing') {
+      get().endBattle(afterStatusResult);
+      return;
+    }
     
     const playerEvasionReset = useShipStore.getState().ship.evasion;
     newState.player = {

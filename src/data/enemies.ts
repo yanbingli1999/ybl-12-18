@@ -1,4 +1,4 @@
-import type { Enemy, EnemyIntent } from '../types';
+import type { Enemy, EnemyIntent, StatusEffectType } from '../types';
 
 interface EnemyTemplate {
   id: string;
@@ -18,6 +18,11 @@ interface EnemyTemplate {
     cooldown: number;
     damage?: number;
     effect?: string;
+    statusEffect?: {
+      type: StatusEffectType;
+      stacks: number;
+      duration: number;
+    };
   }>;
   intentWeights: Record<string, number>;
 }
@@ -34,11 +39,24 @@ export const enemyTemplates: EnemyTemplate[] = [
     evasion: 0.2,
     description: '轻型侦察单位，速度快但装甲薄弱',
     sprite: '🛸',
-    abilities: [],
+    abilities: [
+      {
+        id: 'navigation_jam',
+        name: '导航干扰',
+        description: '释放电磁干扰扰乱导航系统',
+        cooldown: 2,
+        statusEffect: {
+          type: 'navigation_drift',
+          stacks: 1,
+          duration: 2,
+        },
+      },
+    ],
     intentWeights: {
-      attack: 0.7,
-      defend: 0.2,
+      attack: 0.6,
+      defend: 0.15,
       charge: 0.1,
+      special: 0.15,
     },
   },
   {
@@ -60,12 +78,24 @@ export const enemyTemplates: EnemyTemplate[] = [
         cooldown: 3,
         damage: 20,
       },
+      {
+        id: 'ion_strike',
+        name: '离子打击',
+        description: '离子武器攻击并干扰护盾系统',
+        cooldown: 3,
+        damage: 10,
+        statusEffect: {
+          type: 'ionization',
+          stacks: 1,
+          duration: 3,
+        },
+      },
     ],
     intentWeights: {
-      attack: 0.5,
+      attack: 0.45,
       defend: 0.2,
-      charge: 0.15,
-      special: 0.15,
+      charge: 0.1,
+      special: 0.25,
     },
   },
   {
@@ -94,12 +124,24 @@ export const enemyTemplates: EnemyTemplate[] = [
         cooldown: 3,
         effect: 'heal_shield',
       },
+      {
+        id: 'hull_breach',
+        name: '船体穿甲弹',
+        description: '穿甲弹击穿船体造成泄压',
+        cooldown: 4,
+        damage: 15,
+        statusEffect: {
+          type: 'depressurization',
+          stacks: 1,
+          duration: 3,
+        },
+      },
     ],
     intentWeights: {
-      attack: 0.4,
-      defend: 0.3,
+      attack: 0.35,
+      defend: 0.25,
       charge: 0.15,
-      special: 0.1,
+      special: 0.2,
       repair: 0.05,
     },
   },
@@ -123,11 +165,22 @@ export const enemyTemplates: EnemyTemplate[] = [
         damage: 25,
         effect: 'crit_guaranteed',
       },
+      {
+        id: 'targeting_jam',
+        name: '火控干扰',
+        description: '干扰敌方火控系统降低精度',
+        cooldown: 3,
+        statusEffect: {
+          type: 'fire_control',
+          stacks: 1,
+          duration: 2,
+        },
+      },
     ],
     intentWeights: {
-      attack: 0.6,
-      charge: 0.25,
-      special: 0.15,
+      attack: 0.5,
+      charge: 0.2,
+      special: 0.3,
     },
   },
   {
@@ -145,10 +198,14 @@ export const enemyTemplates: EnemyTemplate[] = [
       {
         id: 'plasma_burst',
         name: '等离子爆发',
-        description: '释放等离子能量波，伤害并削弱目标',
+        description: '释放等离子能量波，伤害并造成离子化',
         cooldown: 3,
         damage: 30,
-        effect: 'reduce_evasion',
+        statusEffect: {
+          type: 'ionization',
+          stacks: 2,
+          duration: 3,
+        },
       },
       {
         id: 'hull_regeneration',
@@ -160,9 +217,26 @@ export const enemyTemplates: EnemyTemplate[] = [
       {
         id: 'graviton_pulse',
         name: '引力脉冲',
-        description: '扰乱敌方系统，损坏随机舱室',
+        description: '扰乱敌方系统，损坏随机舱室并造成导航漂移',
         cooldown: 5,
         effect: 'damage_cabin',
+        statusEffect: {
+          type: 'navigation_drift',
+          stacks: 2,
+          duration: 3,
+        },
+      },
+      {
+        id: 'bio_corrosion',
+        name: '生物腐蚀',
+        description: '释放腐蚀性孢子持续腐蚀船体',
+        cooldown: 4,
+        damage: 10,
+        statusEffect: {
+          type: 'corrosion',
+          stacks: 2,
+          duration: 3,
+        },
       },
     ],
     intentWeights: {

@@ -1,7 +1,17 @@
 import type { 
   Ship, Enemy, Die, CabinType, DamageResult, BattleLogEntry,
-  GameConfig, AllocationResult, EnemyIntent
+  GameConfig, AllocationResult, EnemyIntent, StatusEffect, StatusEffectType
 } from '../types';
+import {
+  getStatusEffectMultiplier,
+  getStatusCritPenalty,
+  getStatusEvasionPenalty,
+  repairStatusEffects,
+  engineMitigatesNavigationDrift,
+  applyStatusEffect,
+  shieldBlocksStatusEffect,
+  processEndOfTurnStatusEffects,
+} from '../data/statusEffects';
 
 export function calculateDamage(
   baseDamage: number,
@@ -76,60 +86,102 @@ export function calculateCabinEffect(
   value: number; 
   type: 'damage' | 'heal' | 'shield' | 'effect';
   isOverheated: boolean;
+  statusMultiplier: number;
 } {
   const cabin = ship.cabins.find(c => c.type === cabinType);
   if (!cabin || cabin.damaged) {
-    return { effect: '舱室已损坏，无法工作', value: 0, type: 'effect', isOverheated: false };
+    return { effect: '舱室已损坏，无法工作', value: 0, type: 'effect', isOverheated: false, statusMultiplier: 0 };
   }
 
   const isOverheated = totalPoints > config.overheatThreshold;
   const effectivePoints = isOverheated ? 0 : totalPoints;
   const levelMultiplier = 1 + (cabin.level - 1) * 0.2;
+  const statusMultiplier = getStatusEffectMultiplier(ship.statusEffects || [], cabinType);
 
   let result: { effect: string; value: number; type: 'damage' | 'heal' | 'shield' | 'effect' };
 
   switch (cabinType) {
     case 'weapon': {
       const baseDamage = ship.attack + effectivePoints * 3;
-      const damage = Math.floor(baseDamage * levelMultiplier);
+      const damage = Math.floor(baseDamage * levelMultiplier * statusMultiplier);
+      let effectText = '';
+      if (isOverheated) {
+        effectText = '武器舱过热！无法开火';
+      } else if (statusMultiplier < 1) {
+        effectText = `武器系统造成 ${damage} 点伤害（异常效率 ${(statusMultiplier * 100).toFixed(0)}%）`;
+      } else {
+        effectText = `武器系统造成 ${damage} 点伤害`;
+      }
       result = {
-        effect: isOverheated ? '武器舱过热！无法开火' : `武器系统造成 ${damage} 点伤害`,
+        effect: effectText,
         value: damage,
         type: 'damage',
       };
       break;
     }
     case 'shield': {
-      const shieldGain = Math.floor(effectivePoints * 3 * levelMultiplier);
+      const shieldGain = Math.floor(effectivePoints * 3 * levelMultiplier * statusMultiplier);
+      let effectText = '';
+      if (isOverheated) {
+        effectText = '护盾舱过热！无法充能';
+      } else if (statusMultiplier < 1) {
+        effectText = `护盾充能 +${shieldGain}（异常效率 ${(statusMultiplier * 100).toFixed(0)}%）`;
+      } else {
+        effectText = `护盾充能 +${shieldGain}`;
+      }
       result = {
-        effect: isOverheated ? '护盾舱过热！无法充能' : `护盾充能 +${shieldGain}`,
+        effect: effectText,
         value: shieldGain,
         type: 'shield',
       };
       break;
     }
     case 'repair': {
-      const healAmount = Math.floor(effectivePoints * 2 * levelMultiplier);
+      const healAmount = Math.floor(effectivePoints * 2 * levelMultiplier * statusMultiplier);
+      let effectText = '';
+      if (isOverheated) {
+        effectText = '维修舱过热！无法工作';
+      } else if (statusMultiplier < 1) {
+        effectText = `船体修复 +${healAmount} HP（异常效率 ${(statusMultiplier * 100).toFixed(0)}%）`;
+      } else {
+        effectText = `船体修复 +${healAmount} HP`;
+      }
       result = {
-        effect: isOverheated ? '维修舱过热！无法工作' : `船体修复 +${healAmount} HP`,
+        effect: effectText,
         value: healAmount,
         type: 'heal',
       };
       break;
     }
     case 'engine': {
-      const evasionBonus = effectivePoints * config.engineEvasionBonus * levelMultiplier;
+      const evasionBonus = effectivePoints * config.engineEvasionBonus * levelMultiplier * statusMultiplier;
+      let effectText = '';
+      if (isOverheated) {
+        effectText = '引擎舱过热！无法机动';
+      } else if (statusMultiplier < 1) {
+        effectText = `引擎推进，闪避率 +${(evasionBonus * 100).toFixed(0)}%（异常效率 ${(statusMultiplier * 100).toFixed(0)}%）`;
+      } else {
+        effectText = `引擎推进，闪避率 +${(evasionBonus * 100).toFixed(0)}%`;
+      }
       result = {
-        effect: isOverheated ? '引擎舱过热！无法机动' : `引擎推进，闪避率 +${(evasionBonus * 100).toFixed(0)}%`,
+        effect: effectText,
         value: evasionBonus,
         type: 'effect',
       };
       break;
     }
     case 'scanner': {
-      const evasionReduction = effectivePoints * config.scanEvasionReduction * levelMultiplier;
+      const evasionReduction = effectivePoints * config.scanEvasionReduction * levelMultiplier * statusMultiplier;
+      let effectText = '';
+      if (isOverheated) {
+        effectText = '扫描舱过热！无法扫描';
+      } else if (statusMultiplier < 1) {
+        effectText = `扫描完成，敌方闪避 -${(evasionReduction * 100).toFixed(0)}%（异常效率 ${(statusMultiplier * 100).toFixed(0)}%）`;
+      } else {
+        effectText = `扫描完成，敌方闪避 -${(evasionReduction * 100).toFixed(0)}%`;
+      }
       result = {
-        effect: isOverheated ? '扫描舱过热！无法扫描' : `扫描完成，敌方闪避 -${(evasionReduction * 100).toFixed(0)}%`,
+        effect: effectText,
         value: evasionReduction,
         type: 'effect',
       };
@@ -139,7 +191,7 @@ export function calculateCabinEffect(
       result = { effect: '未知舱位', value: 0, type: 'effect' };
   }
 
-  return { ...result, isOverheated };
+  return { ...result, isOverheated, statusMultiplier };
 }
 
 export function checkOverheat(
@@ -180,6 +232,8 @@ export function executeEnemyIntent(
   newPlayerHp: number;
   newPlayerShield: number;
   effect?: string;
+  appliedStatusEffects?: { type: StatusEffectType; stacks: number; duration: number }[];
+  blockedStatusEffects?: StatusEffectType[];
 } {
   const logs: BattleLogEntry[] = [];
   const intent = enemy.intent;
@@ -187,6 +241,7 @@ export function executeEnemyIntent(
   let baseDamage = 0;
   let guaranteedCrit = false;
   let specialEffect: string | undefined;
+  let statusEffectsToApply: { type: StatusEffectType; stacks: number; duration: number }[] = [];
 
   switch (intent.type) {
     case 'attack':
@@ -209,6 +264,9 @@ export function executeEnemyIntent(
         baseDamage = specialAbility.damage || 0;
         guaranteedCrit = specialAbility.effect === 'crit_guaranteed';
         specialEffect = specialAbility.effect;
+        if (specialAbility.statusEffect) {
+          statusEffectsToApply.push(specialAbility.statusEffect);
+        }
         logs.push(createLog('enemy', 'effect', `${enemy.name} 释放 ${specialAbility.name}！`, specialAbility.damage, 1));
       } else {
         logs.push(createLog('enemy', 'effect', `${enemy.name} 蓄力失败：${expectedAbilityName} 冷却中`, undefined, 1));
@@ -220,10 +278,12 @@ export function executeEnemyIntent(
       break;
   }
 
+  const playerEvasion = Math.max(0, player.evasion - getStatusEvasionPenalty(player.statusEffects || []));
+
   const damageResult = calculateDamage(
     baseDamage,
     0.1,
-    player.evasion,
+    playerEvasion,
     player.defense,
     config,
     guaranteedCrit
@@ -250,6 +310,20 @@ export function executeEnemyIntent(
     logs.push(createLog('player', 'damage', `受到 ${shieldResult.damage} 点伤害`, shieldResult.damage, 1));
   }
 
+  const appliedStatusEffects: { type: StatusEffectType; stacks: number; duration: number }[] = [];
+  const blockedStatusEffects: StatusEffectType[] = [];
+  const shieldIsUp = shieldBlocksStatusEffect(newPlayerShield, player.maxShield);
+
+  for (const status of statusEffectsToApply) {
+    if (shieldIsUp) {
+      blockedStatusEffects.push(status.type);
+      logs.push(createLog('player', 'status', `护盾抵挡了 ${status.type} 异常！`, undefined, 1));
+    } else {
+      appliedStatusEffects.push(status);
+      logs.push(createLog('enemy', 'status', `施加异常：${status.type} x${status.stacks}（${status.duration}回合）`, status.stacks, 1));
+    }
+  }
+
   return {
     damageResult,
     shieldResult,
@@ -257,6 +331,8 @@ export function executeEnemyIntent(
     newPlayerHp,
     newPlayerShield,
     effect: specialEffect,
+    appliedStatusEffects,
+    blockedStatusEffects,
   };
 }
 
@@ -276,7 +352,7 @@ export function executePlayerActions(
   energyUsed: number;
 } {
   const logs: BattleLogEntry[] = [];
-  let newPlayer = { ...player };
+  let newPlayer = { ...player, statusEffects: [...(player.statusEffects || [])] };
   let newEnemy = { ...enemy };
   let totalDamageDealt = 0;
   let totalHealDone = 0;
@@ -284,6 +360,8 @@ export function executePlayerActions(
   const damagedCabins: CabinType[] = [];
   let playerEvasionBonus = 0;
   let enemyEvasionReduction = 0;
+  let repairPointsForStatus = 0;
+  let enginePointsForNavigation = 0;
 
   const totalDicePoints = dice.reduce((sum, d) => sum + d.value, 0);
   const energyCost = Math.floor(totalDicePoints * config.energyCostPerPoint);
@@ -336,7 +414,12 @@ export function executePlayerActions(
           const sixCount = weaponDice.filter(d => d.value === 6).length;
           const bonusCritRate = sixCount * config.critBonusRate;
           const guaranteedCrit = sixCount >= 2;
-          const totalCritRate = Math.min(0.9, player.critRate + bonusCritRate);
+          const critPenalty = getStatusCritPenalty(newPlayer.statusEffects || []);
+          const totalCritRate = Math.max(0, Math.min(0.9, player.critRate + bonusCritRate - critPenalty));
+
+          if (critPenalty > 0) {
+            logs.push(createLog('player', 'status', `火控紊乱：暴击率 -${(critPenalty * 100).toFixed(0)}%`, undefined, 1));
+          }
 
           // #region debug-point H2:six-crit-calc
           fetch("http://127.0.0.1:7777/event",{method:"POST",body:JSON.stringify({sessionId:"battle-mechanics-bugs",runId:"pre-fix",hypothesisId:"H2",location:"battle.ts:324",msg:"[DEBUG] Six-dice crit rate calculation",data:{weaponDice:weaponDice.map(d=>({id:d.id,value:d.value})),sixCount,bonusCritRate,baseCritRate:player.critRate,totalCritRate,critBonusRate:config.critBonusRate},ts:Date.now()})}).catch(()=>{});
@@ -392,6 +475,7 @@ export function executePlayerActions(
           const healAmount = Math.min(effect.value, newPlayer.maxHp - newPlayer.hp);
           newPlayer.hp = Math.min(newPlayer.maxHp, newPlayer.hp + effect.value);
           totalHealDone += healAmount;
+          repairPointsForStatus += allocation.totalPoints;
           
           newPlayer.cabins = newPlayer.cabins.map(c => {
             if (c.damaged && c.cooldown > 0) {
@@ -405,6 +489,7 @@ export function executePlayerActions(
       case 'engine': {
         if (!isOverheated) {
           playerEvasionBonus += effect.value;
+          enginePointsForNavigation += allocation.totalPoints;
         }
         break;
       }
@@ -417,7 +502,33 @@ export function executePlayerActions(
     }
   }
 
-  newPlayer.evasion = Math.min(0.8, player.evasion + playerEvasionBonus);
+  if (repairPointsForStatus > 0 && newPlayer.statusEffects.length > 0) {
+    const repairResult = repairStatusEffects(newPlayer.statusEffects, repairPointsForStatus);
+    if (repairResult.cleared.length > 0) {
+      for (const cleared of repairResult.cleared) {
+        logs.push(createLog('player', 'status', `维修清除了 ${cleared.icon} ${cleared.name} 异常！`, cleared.stacks, 1));
+      }
+    }
+    const reducedCount = newPlayer.statusEffects.length - repairResult.remainingEffects.length - repairResult.cleared.length;
+    if (reducedCount > 0) {
+      logs.push(createLog('player', 'status', `维修降低了部分异常层数`, reducedCount, 1));
+    }
+    newPlayer.statusEffects = repairResult.remainingEffects;
+  }
+
+  if (enginePointsForNavigation > 0) {
+    const navResult = engineMitigatesNavigationDrift(newPlayer.statusEffects, enginePointsForNavigation);
+    if (navResult.mitigatedStacks > 0) {
+      logs.push(createLog('player', 'status', `引擎抑制了导航漂移 -${navResult.mitigatedStacks} 层`, navResult.mitigatedStacks, 1));
+      newPlayer.statusEffects = navResult.newEffects;
+    }
+  }
+
+  const evasionPenalty = getStatusEvasionPenalty(newPlayer.statusEffects || []);
+  if (evasionPenalty > 0) {
+    logs.push(createLog('player', 'status', `导航漂移：闪避率 -${(evasionPenalty * 100).toFixed(0)}%`, undefined, 1));
+  }
+  newPlayer.evasion = Math.max(0, Math.min(0.8, player.evasion + playerEvasionBonus - evasionPenalty));
   newEnemy.evasion = Math.max(0, enemy.evasion - enemyEvasionReduction);
 
   newPlayer.cabins = newPlayer.cabins.map(c => {

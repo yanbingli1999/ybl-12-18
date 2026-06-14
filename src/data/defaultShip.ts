@@ -72,6 +72,7 @@ export const createDefaultShip = (): Ship => ({
   evasion: 0.1,
   critRate: 0.1,
   cabins: createDefaultCabins(),
+  statusEffects: [],
 });
 
 export const createDefaultUpgrades = (): Upgrade[] => [

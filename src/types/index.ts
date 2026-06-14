@@ -1,5 +1,33 @@
 export type CabinType = 'engine' | 'shield' | 'weapon' | 'repair' | 'scanner';
 
+export type StatusEffectType = 'ionization' | 'corrosion' | 'depressurization' | 'fire_control' | 'navigation_drift';
+
+export interface StatusEffect {
+  id: string;
+  type: StatusEffectType;
+  name: string;
+  icon: string;
+  description: string;
+  stacks: number;
+  maxStacks: number;
+  duration: number;
+  affectedCabins: CabinType[];
+  color: string;
+}
+
+export interface StatusEffectConfig {
+  name: string;
+  icon: string;
+  description: string;
+  maxStacks: number;
+  defaultDuration: number;
+  affectedCabins: CabinType[];
+  color: string;
+  perStackEffect: string;
+}
+
+export type BattleLogType = 'damage' | 'heal' | 'shield' | 'effect' | 'system' | 'crit' | 'miss' | 'status';
+
 export interface Die {
   id: string;
   value: number;
@@ -34,6 +62,7 @@ export interface Ship {
   evasion: number;
   critRate: number;
   cabins: Cabin[];
+  statusEffects: StatusEffect[];
 }
 
 export type EnemyIntentType = 'attack' | 'defend' | 'charge' | 'special' | 'repair';
@@ -53,6 +82,11 @@ export interface EnemyAbility {
   currentCooldown: number;
   damage?: number;
   effect?: string;
+  statusEffect?: {
+    type: StatusEffectType;
+    stacks: number;
+    duration: number;
+  };
 }
 
 export interface Enemy {
@@ -71,8 +105,6 @@ export interface Enemy {
   description: string;
   sprite: string;
 }
-
-export type BattleLogType = 'damage' | 'heal' | 'shield' | 'effect' | 'system' | 'crit' | 'miss';
 
 export interface BattleLogEntry {
   id: string;

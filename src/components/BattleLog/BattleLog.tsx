@@ -15,6 +15,7 @@ const logColors: Record<BattleLogEntry['type'], string> = {
   system: 'text-gray-400',
   crit: 'text-neon-yellow',
   miss: 'text-gray-500',
+  status: 'text-neon-pink',
 };
 
 const logSourceColors: Record<BattleLogEntry['source'], string> = {
@@ -65,6 +66,7 @@ export const BattleLog: React.FC<BattleLogProps> = ({ logs, maxHeight = '400px' 
                 <span className={`font-bold ${logColors[log.type]}`}>
                   {log.type === 'crit' && '💥 '}
                   {log.type === 'miss' && '💨 '}
+                  {log.type === 'status' && '⚠️ '}
                   {log.message}
                   {log.value !== undefined && (
                     <span className="ml-1 font-display">({log.value})</span>

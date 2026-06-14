@@ -1,11 +1,56 @@
-import React from 'react';
-import { Heart, Shield, Zap, Target, Crosshair, Navigation } from 'lucide-react';
-import type { Ship, Enemy } from '../../types';
+import React, { useState } from 'react';
+import { Heart, Shield, Zap, Target, Crosshair, Navigation, AlertTriangle } from 'lucide-react';
+import type { Ship, Enemy, StatusEffect } from '../../types';
+import { statusEffectConfigs } from '../../data/statusEffects';
 
 interface ShipStatusProps {
   ship: Ship | Enemy;
   isPlayer?: boolean;
 }
+
+const StatusEffectBadge: React.FC<{ effect: StatusEffect }> = ({ effect }) => {
+  const [showTooltip, setShowTooltip] = useState(false);
+  const config = statusEffectConfigs[effect.type];
+
+  return (
+    <div
+      className="relative"
+      onMouseEnter={() => setShowTooltip(true)}
+      onMouseLeave={() => setShowTooltip(false)}
+    >
+      <div
+        className={`
+          flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold
+          bg-space-800 border border-space-600
+          ${effect.color}
+          animate-pulse-slow
+        `}
+      >
+        <span className="text-base">{effect.icon}</span>
+        <span>x{effect.stacks}</span>
+        <span className="text-gray-500 text-[10px]">({effect.duration}T)</span>
+      </div>
+      
+      {showTooltip && (
+        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-56 z-50">
+          <div className="glass-panel neon-border p-3 rounded-lg text-xs">
+            <div className="flex items-center gap-2 mb-2">
+              <span className="text-xl">{effect.icon}</span>
+              <span className={`font-bold ${effect.color}`}>{effect.name}</span>
+            </div>
+            <p className="text-gray-300 mb-2">{effect.description}</p>
+            <div className="space-y-1 text-gray-400">
+              <div>当前层数: <span className="text-white">{effect.stacks} / {effect.maxStacks}</span></div>
+              <div>剩余回合: <span className="text-white">{effect.duration}</span></div>
+              <div>效果: <span className="text-neon-purple">{config.perStackEffect}</span></div>
+              <div>影响舱室: <span className="text-neon-cyan">{effect.affectedCabins.join(', ')}</span></div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const ShipStatus: React.FC<ShipStatusProps> = ({ ship, isPlayer = true }) => {
   const hpPercent = (ship.hp / ship.maxHp) * 100;
@@ -14,6 +59,7 @@ export const ShipStatus: React.FC<ShipStatusProps> = ({ ship, isPlayer = true })
     ? (ship.energy / ship.maxEnergy) * 100 
     : 0;
   const critRate = 'critRate' in ship ? ship.critRate : 0.1;
+  const statusEffects = isPlayer && 'statusEffects' in ship ? ship.statusEffects : [];
 
   const getHpColor = () => {
     if (hpPercent > 60) return 'bg-neon-green';
@@ -66,6 +112,15 @@ export const ShipStatus: React.FC<ShipStatusProps> = ({ ship, isPlayer = true })
               style={{ width: `${shieldPercent}%` }}
             />
           </div>
+          {isPlayer && (
+            <div className="text-[10px] text-gray-500 mt-1">
+              {ship.shield >= ship.maxShield * 0.5 ? (
+                <span className="text-neon-cyan">✓ 护盾充足，可抵挡异常状态</span>
+              ) : (
+                <span className="text-neon-yellow">⚠ 护盾不足，无法完全抵挡异常</span>
+              )}
+            </div>
+          )}
         </div>
 
         {isPlayer && 'energy' in ship && (
@@ -84,6 +139,21 @@ export const ShipStatus: React.FC<ShipStatusProps> = ({ ship, isPlayer = true })
                 className="stat-bar-fill bg-neon-yellow"
                 style={{ width: `${energyPercent}%` }}
               />
+            </div>
+          </div>
+        )}
+
+        {isPlayer && statusEffects.length > 0 && (
+          <div className="pt-2 border-t border-space-600">
+            <div className="flex items-center gap-1 mb-2 text-sm">
+              <AlertTriangle className="w-4 h-4 text-neon-yellow" />
+              <span className="text-gray-400">异常状态</span>
+              <span className="text-neon-red font-bold">({statusEffects.length})</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {statusEffects.map(effect => (
+                <StatusEffectBadge key={effect.id} effect={effect} />
+              ))}
             </div>
           </div>
         )}
