@@ -509,9 +509,11 @@ export function executePlayerActions(
         logs.push(createLog('player', 'status', `维修清除了 ${cleared.icon} ${cleared.name} 异常！`, cleared.stacks, 1));
       }
     }
-    const reducedCount = newPlayer.statusEffects.length - repairResult.remainingEffects.length - repairResult.cleared.length;
-    if (reducedCount > 0) {
-      logs.push(createLog('player', 'status', `维修降低了部分异常层数`, reducedCount, 1));
+    if (repairResult.reduced.length > 0) {
+      for (const reduced of repairResult.reduced) {
+        const stacksReduced = reduced.fromStacks - reduced.toStacks;
+        logs.push(createLog('player', 'status', `维修降低了 ${reduced.effect.icon} ${reduced.effect.name} 层数 ${reduced.fromStacks} → ${reduced.toStacks}`, stacksReduced, 1));
+      }
     }
     newPlayer.statusEffects = repairResult.remainingEffects;
   }

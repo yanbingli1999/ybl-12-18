@@ -272,7 +272,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     
     newState.enemy = generateEnemyIntent(newState.enemy);
     
-    const endOfTurnResult = processEndOfTurnStatusEffects(newState.player.statusEffects || []);
+    const currentEffects = newState.player.statusEffects || [];
+    const expiringEffects = currentEffects.filter(e => e.duration === 1);
+    
+    const endOfTurnResult = processEndOfTurnStatusEffects(currentEffects);
     if (endOfTurnResult.damage > 0) {
       newState.player = {
         ...newState.player,
@@ -292,6 +295,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       }
     }
+    
+    const energyBefore = newState.player.energy;
     if (endOfTurnResult.energyLoss > 0) {
       newState.player = {
         ...newState.player,
@@ -304,20 +309,15 @@ export const useGameStore = create<GameState>((set, get) => ({
             turn: battleState.turn,
             type: 'status',
             source: 'system',
-            message: log.message,
+            message: `${log.message}（${energyBefore} → ${newState.player.energy}）`,
             value: 2 * log.stacks,
             timestamp: Date.now(),
           });
         }
       }
     }
-    newState.player = {
-      ...newState.player,
-      statusEffects: endOfTurnResult.newEffects,
-    };
     
-    const expiredEffects = (newState.player.statusEffects || []).filter(e => e.duration <= 0);
-    for (const expired of expiredEffects) {
+    for (const expired of expiringEffects) {
       newState.logs.push({
         id: `log_${Date.now()}_expired_${expired.type}`,
         turn: battleState.turn,
@@ -327,6 +327,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         timestamp: Date.now(),
       });
     }
+    
+    newState.player = {
+      ...newState.player,
+      statusEffects: endOfTurnResult.newEffects,
+    };
     
     const afterStatusResult = checkBattleEnd(newState.player, newState.enemy);
     if (afterStatusResult !== 'ongoing') {
@@ -343,10 +348,22 @@ export const useGameStore = create<GameState>((set, get) => ({
     newState.turn += 1;
     newState.phase = 'player';
     
+    const energyBeforeRegen = newState.player.energy;
+    const energyRegen = Math.floor(newState.player.maxEnergy * 0.5);
     newState.player = {
       ...newState.player,
-      energy: Math.min(newState.player.maxEnergy, newState.player.energy + Math.floor(newState.player.maxEnergy * 0.5)),
+      energy: Math.min(newState.player.maxEnergy, newState.player.energy + energyRegen),
     };
+    
+    newState.logs.push({
+      id: `log_${Date.now()}_regen`,
+      turn: newState.turn,
+      type: 'effect',
+      source: 'system',
+      message: `能量恢复 +${energyRegen}（${energyBeforeRegen} → ${newState.player.energy}）`,
+      value: energyRegen,
+      timestamp: Date.now(),
+    });
     
     const replayAction: ReplayAction = {
       turn: battleState.turn,

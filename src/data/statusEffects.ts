@@ -201,14 +201,16 @@ export function repairStatusEffects(
 ): {
   remainingEffects: StatusEffect[];
   cleared: StatusEffect[];
+  reduced: { effect: StatusEffect; fromStacks: number; toStacks: number }[];
 } {
   if (repairPower <= 0 || effects.length === 0) {
-    return { remainingEffects: effects, cleared: [] };
+    return { remainingEffects: effects, cleared: [], reduced: [] };
   }
 
   let remainingPower = repairPower;
   const remaining: StatusEffect[] = [];
   const cleared: StatusEffect[] = [];
+  const reduced: { effect: StatusEffect; fromStacks: number; toStacks: number }[] = [];
   const sortedEffects = [...effects].sort((a, b) => b.stacks - a.stacks);
 
   for (const effect of sortedEffects) {
@@ -222,8 +224,10 @@ export function repairStatusEffects(
       const stacksToReduce = Math.floor(remainingPower / costPerStack);
       remainingPower -= stacksToReduce * costPerStack;
       const newStacks = Math.max(0, effect.stacks - stacksToReduce);
+      const fromStacks = effect.stacks;
       if (newStacks > 0) {
         remaining.push({ ...effect, stacks: newStacks });
+        reduced.push({ effect: { ...effect, stacks: newStacks }, fromStacks, toStacks: newStacks });
       } else {
         cleared.push(effect);
       }
@@ -232,7 +236,7 @@ export function repairStatusEffects(
     }
   }
 
-  return { remainingEffects: remaining, cleared };
+  return { remainingEffects: remaining, cleared, reduced };
 }
 
 export function shieldBlocksStatusEffect(
